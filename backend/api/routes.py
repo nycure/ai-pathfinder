@@ -102,7 +102,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
 import traceback
 
 @router.get("/active-roadmap", response_model=GenerateRoadmapResponse)
-async def get_active_roadmap(user_id: str = Depends(get_current_user)):
+def get_active_roadmap(user_id: str = Depends(get_current_user)):
     from database.client import supabase
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not configured")
@@ -176,7 +176,7 @@ async def get_active_roadmap(user_id: str = Depends(get_current_user)):
 import traceback
 
 @router.post("/generate-roadmap", response_model=GenerateRoadmapResponse)
-async def generate_roadmap(
+def generate_roadmap(
     request: GenerateRoadmapRequest,
     profiler: ProfilerAgent = Depends(get_profiler),
     roadmap_agent: RoadmapAgent = Depends(get_roadmap_agent),
@@ -197,7 +197,7 @@ async def generate_roadmap(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/explain-node", response_model=ExplainabilityResponse)
-async def explain_node(
+def explain_node(
     request: ExplainNodeRequest,
     xai_agent: XAIAgent = Depends(get_xai_agent),
     user_id: str = Depends(get_current_user)
@@ -208,7 +208,7 @@ async def explain_node(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/adapt-roadmap", response_model=AdaptationResponse)
-async def adapt_roadmap(
+def adapt_roadmap(
     body: AdaptRoadmapRequest,
     adaptation_agent: AdaptationAgent = Depends(get_adaptation_agent),
     user_id: str = Depends(get_current_user)
@@ -221,7 +221,7 @@ async def adapt_roadmap(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/tutor/chat")
-async def tutor_chat_stream(
+def tutor_chat_stream(
     request: TutorChatRequest,
     tutor: TutorAgent = Depends(get_tutor_agent),
     user_id: str = Depends(get_current_user)
@@ -233,7 +233,7 @@ async def tutor_chat_stream(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/verify/quiz/generate", response_model=QuizResponse)
-async def generate_quiz(
+def generate_quiz(
     request: QuizGenerateRequest,
     quiz_agent: QuizAgent = Depends(get_quiz_agent),
     user_id: str = Depends(get_current_user)
@@ -261,7 +261,7 @@ async def verify_github(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/calendar/sync")
-async def sync_calendar(
+def sync_calendar(
     request: CalendarSyncRequest,
     user_id: str = Depends(get_current_user)
 ):
@@ -276,7 +276,7 @@ async def sync_calendar(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/roadmap/recalibrate", response_model=RoadmapResponse)
-async def recalibrate_roadmap(
+def recalibrate_roadmap(
     request: RecalibrateRequest,
     recalibration_agent: RecalibrationAgent = Depends(get_recalibration_agent),
     user_id: str = Depends(get_current_user)
@@ -287,7 +287,7 @@ async def recalibrate_roadmap(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/public/roadmap/{username}", response_model=GenerateRoadmapResponse)
-async def get_public_roadmap(username: str):
+def get_public_roadmap(username: str):
     from database.client import supabase
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not configured")
@@ -364,9 +364,9 @@ async def get_public_roadmap(username: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/cohort/match")
-async def match_cohort(user_id: str = Depends(get_current_user)):
+def match_cohort(user_id: str = Depends(get_current_user)):
     return CohortService.match_new_cohort(user_id)
 
 @router.get("/cohort/me", response_model=CohortResponse)
-async def get_my_cohort(user_id: str = Depends(get_current_user)):
+def get_my_cohort(user_id: str = Depends(get_current_user)):
     return CohortService.get_or_match_cohort(user_id)

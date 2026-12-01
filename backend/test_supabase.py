@@ -3,7 +3,7 @@ import sys
 from dotenv import load_dotenv
 from supabase import create_client, Client
 
-load_dotenv("e:/Antigravity_workspace/Ai_pathfinder/backend/.env")
+load_dotenv()
 
 url = os.getenv("SUPABASE_URL")
 key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")

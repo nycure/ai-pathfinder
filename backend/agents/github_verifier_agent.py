@@ -1,3 +1,4 @@
+import asyncio
 import httpx
 import base64
 from urllib.parse import urlparse
@@ -73,10 +74,11 @@ Evaluate if the project meets the milestone's requirements.
 Generate a structured response with strengths, weaknesses, and a final approval decision.
 """
 
-        response_str = self.llm_client.generate_structured_output(
+        response_str = await asyncio.to_thread(
+            self.llm_client.generate_structured_output,
             prompt=prompt,
             response_schema=GitHubVerificationResponse,
-            system_instruction=system_instruction
+            system_instruction=system_instruction,
         )
         
         return GitHubVerificationResponse.model_validate_json(response_str)

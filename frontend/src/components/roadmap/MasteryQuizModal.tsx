@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRoadmapStore } from '@/store/useRoadmapStore';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -21,37 +21,103 @@ interface MasteryQuizModalProps {
 
 interface QuizQuestion {
   text: string;
+  code_snippet?: string | null;
+  code_language?: string | null;
   options: string[];
   correct_option_index: number;
   explanation: string;
 }
 
 function formatCodeIfNeeded(code: string): string {
-  const cleaned = code.trim();
+  let cleaned = code.trim();
+  if (!cleaned.includes('\n') && cleaned.includes('\\n')) {
+    cleaned = cleaned.replace(/\\n/g, '\n').replace(/\\t/g, '  ');
+  }
   if (cleaned.includes('\n')) {
     return cleaned;
   }
+
   let formatted = '';
   let indent = 0;
-  const tokens = cleaned.split(/([{};])/g);
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i].trim();
-    if (!token) continue;
-    if (token === '{') {
-      formatted += ' {\n' + '  '.repeat(++indent);
-    } else if (token === '}') {
-      indent = Math.max(0, indent - 1);
-      formatted += '\n' + '  '.repeat(indent) + '}';
-    } else if (token === ';') {
-      formatted += ';\n' + '  '.repeat(indent);
-    } else {
-      if (formatted.length > 0 && !formatted.endsWith('\n') && !formatted.endsWith('  ')) {
-        formatted += ' ';
+  let quote: string | null = null;
+  let templateDepth = 0;
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    const prev = i > 0 ? cleaned[i - 1] : '';
+
+    if (quote) {
+      formatted += ch;
+      if (quote === '`' && ch === '$' && cleaned[i + 1] === '{') {
+        formatted += '{';
+        i++;
+        templateDepth++;
+        quote = null;
+        continue;
       }
-      formatted += token;
+      if (ch === quote && prev !== '\\') {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      formatted += ch;
+      continue;
+    }
+
+    if (ch === '{') {
+      if (templateDepth > 0) {
+        templateDepth++;
+        formatted += ch;
+      } else {
+        formatted = formatted.trimEnd() + ' {\n' + '  '.repeat(++indent);
+      }
+    } else if (ch === '}') {
+      if (templateDepth > 0) {
+        templateDepth--;
+        formatted += ch;
+        if (templateDepth === 0) {
+          quote = '`';
+        }
+      } else {
+        indent = Math.max(0, indent - 1);
+        formatted = formatted.trimEnd() + '\n' + '  '.repeat(indent) + '}';
+      }
+    } else if (ch === ';') {
+      formatted += ';\n' + '  '.repeat(indent);
+    } else if (ch === ' ' && (formatted.endsWith('\n') || formatted.endsWith('  '))) {
+      continue;
+    } else {
+      formatted += ch;
     }
   }
   return formatted.trim();
+}
+
+function CodeBlockCard({ code, language }: { code: string; language?: string | null }) {
+  const formattedCode = formatCodeIfNeeded(code);
+  if (!formattedCode) return null;
+  const langLabel = (language || 'code').trim() || 'code';
+
+  return (
+    <div className="my-3 rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-100 overflow-hidden shadow-xs">
+      <div className="px-3.5 py-2 border-b border-neutral-800 bg-neutral-950/80 flex items-center justify-between text-[10px] font-mono text-neutral-400">
+        <div className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
+          <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
+          <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
+          <span className="ml-1 uppercase tracking-wider font-semibold text-neutral-300">
+            {langLabel}
+          </span>
+        </div>
+      </div>
+      <pre className="p-3.5 font-mono text-xs text-neutral-200 overflow-x-auto leading-relaxed whitespace-pre selection:bg-neutral-800">
+        <code>{formattedCode}</code>
+      </pre>
+    </div>
+  );
 }
 
 function FormattedInlineText({ text }: { text: string }) {
@@ -79,7 +145,7 @@ function FormattedInlineText({ text }: { text: string }) {
 function FormattedQuizText({ text }: { text: string }) {
   if (!text) return null;
 
-  const codeBlockRegex = /```(?:([a-zA-Z0-9_#+-]+)\s*)?\n?([\s\S]*?)```/g;
+  const codeBlockRegex = /```(?:([a-zA-Z0-9_#+-]+)[ \t]*\r?\n)?([\s\S]*?)```/g;
   const elements: React.ReactNode[] = [];
   let lastIndex = 0;
   let match;
@@ -98,28 +164,11 @@ function FormattedQuizText({ text }: { text: string }) {
 
     const lang = (match[1] || 'code').trim();
     const rawCode = match[2] || '';
-    const formattedCode = formatCodeIfNeeded(rawCode);
-
-    elements.push(
-      <div 
-        key={`code-${match.index}`} 
-        className="my-3 rounded-xl border border-neutral-800 bg-neutral-900 text-neutral-100 overflow-hidden shadow-xs"
-      >
-        <div className="px-3.5 py-2 border-b border-neutral-800 bg-neutral-950/80 flex items-center justify-between text-[10px] font-mono text-neutral-400">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
-            <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
-            <span className="w-2 h-2 rounded-full bg-neutral-700"></span>
-            <span className="ml-1 uppercase tracking-wider font-semibold text-neutral-300">
-              {lang}
-            </span>
-          </div>
-        </div>
-        <pre className="p-3.5 font-mono text-xs text-neutral-200 overflow-x-auto leading-relaxed whitespace-pre selection:bg-neutral-800">
-          <code>{formattedCode}</code>
-        </pre>
-      </div>
-    );
+    if (rawCode.trim()) {
+      elements.push(
+        <CodeBlockCard key={`code-${match.index}`} code={rawCode} language={lang} />
+      );
+    }
 
     lastIndex = match.index + match[0].length;
   }
@@ -146,6 +195,20 @@ function FormattedQuizText({ text }: { text: string }) {
   return <div>{elements}</div>;
 }
 
+function QuestionPrompt({ question }: { question: QuizQuestion }) {
+  const hasInlineCodeBlock = /```[\s\S]*?```/.test(question.text || '');
+  const snippet = question.code_snippet?.trim();
+
+  return (
+    <div className="space-y-2">
+      <FormattedQuizText text={question.text} />
+      {snippet && !hasInlineCodeBlock && (
+        <CodeBlockCard code={snippet} language={question.code_language} />
+      )}
+    </div>
+  );
+}
+
 interface QuizSession {
   questions: QuizQuestion[];
   currentQuestionIdx: number;
@@ -167,10 +230,17 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [score, setScore] = useState(0);
+  const inFlightControllerRef = useRef<AbortController | null>(null);
 
-  // Restore from cache or fetch when modal opens
+  // Restore from cache or fetch when modal opens; abort in-flight request on close
   useEffect(() => {
-    if (!isOpen || !nodeId) return;
+    if (!isOpen || !nodeId) {
+      if (inFlightControllerRef.current) {
+        inFlightControllerRef.current.abort();
+        inFlightControllerRef.current = null;
+      }
+      return;
+    }
 
     const cached = quizSessionCache[nodeId];
     if (cached && cached.questions.length > 0) {
@@ -185,10 +255,30 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
     } else {
       generateQuiz(false);
     }
+
+    return () => {
+      if (inFlightControllerRef.current) {
+        inFlightControllerRef.current.abort();
+        inFlightControllerRef.current = null;
+      }
+    };
   }, [isOpen, nodeId]);
 
   const generateQuiz = async (forceRefresh: boolean = false) => {
     if (!profile || !roadmap || !nodeId) return;
+
+    // Cancel any overlapping quiz request before starting a new one
+    if (inFlightControllerRef.current) {
+      inFlightControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    inFlightControllerRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 35000);
+
     setIsLoading(true);
     setError('');
     
@@ -198,6 +288,7 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
       
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api'}/verify/quiz/generate`, {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(session && { 'Authorization': `Bearer ${session.access_token}` })
@@ -228,9 +319,19 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
         score: 0,
       };
     } catch (err: any) {
-      setError(err.message);
+      if (err?.name === 'AbortError') {
+        if (timedOut) {
+          setError('Quiz generation timed out. Please try again.');
+        }
+        return;
+      }
+      setError(err.message || 'Failed to generate quiz');
     } finally {
-      setIsLoading(false);
+      clearTimeout(timeoutId);
+      if (inFlightControllerRef.current === controller) {
+        inFlightControllerRef.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -310,9 +411,16 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
             <p className="text-xs">Generating AI Micro-Quiz...</p>
           </div>
         ) : error ? (
-          <div className="py-4 text-center text-destructive">
+          <div className="py-4 text-center text-destructive space-y-3">
             <p className="text-xs">{error}</p>
-            <Button variant="outline" className="mt-4" onClick={handleModalClose}>Close</Button>
+            <div className="flex items-center justify-center gap-2">
+              <Button variant="default" size="sm" onClick={() => generateQuiz(false)}>
+                Try Again
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleModalClose}>
+                Close
+              </Button>
+            </div>
           </div>
         ) : questions.length > 0 && !isSubmitted ? (
           <div className="py-3 space-y-5">
@@ -321,7 +429,7 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
                 Question {currentQuestionIdx + 1} of {questions.length}
               </p>
               <div className="text-foreground">
-                <FormattedQuizText text={questions[currentQuestionIdx].text} />
+                <QuestionPrompt question={questions[currentQuestionIdx]} />
               </div>
             </div>
 
@@ -377,7 +485,7 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
               {questions.map((q, idx) => (
                 <div key={idx} className="space-y-2 pb-4 border-b border-border/60 last:border-0">
                   <div className="font-medium text-foreground">
-                    <FormattedQuizText text={q.text} />
+                    <QuestionPrompt question={q} />
                   </div>
                   <div className="text-xs text-muted-foreground">
                     Your answer: <FormattedInlineText text={q.options[selectedAnswers[idx]] || 'None'} />

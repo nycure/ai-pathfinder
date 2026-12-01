@@ -112,7 +112,15 @@ class DynamicTaxonomyResponse(BaseModel):
 # --- Phase 4 Validation Schemas ---
 
 class QuizQuestion(BaseModel):
-    text: str = Field(description="The question text")
+    text: str = Field(description="The question prompt asking the learner what to evaluate or answer.")
+    code_snippet: Optional[str] = Field(
+        default=None,
+        description="Complete, self-contained multi-line code snippet when the question asks about code; null for pure conceptual questions.",
+    )
+    code_language: Optional[str] = Field(
+        default=None,
+        description="Programming language identifier for code_snippet (e.g. 'javascript', 'python', 'sql'); null when code_snippet is null.",
+    )
     options: list[str] = Field(description="Exactly 4 multiple choice options")
     correct_option_index: int = Field(description="0-indexed index of the correct option")
     explanation: str = Field(description="Explanation of why the answer is correct and others are wrong")
