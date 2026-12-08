@@ -60,3 +60,41 @@ def test_calculate_node_coordinates(graph_engine):
     
     # python_basics (generation 0) should have smaller X than deep_learning (generation 2)
     assert coords["python_basics"]["x"] < coords["deep_learning"]["x"]
+
+
+def test_tarjan_scc_and_fas_preserves_foundational_prerequisite():
+    engine = SkillGraphEngine()
+    nodes = [
+        {"id": "python_basics", "name": "Python Basics Fundamentals", "description": "Core programming syntax"},
+        {"id": "numpy_intro", "name": "NumPy Arrays", "description": "Numerical computing basics"},
+        {"id": "advanced_pytorch", "name": "Advanced PyTorch Deployment", "description": "Production deep learning"},
+    ]
+    edges = [
+        {"source": "python_basics", "target": "numpy_intro"},
+        {"source": "python_basics", "target": "advanced_pytorch"},
+        # Inverted hallucinated edge creating a 2-node cycle
+        {"source": "advanced_pytorch", "target": "python_basics"},
+    ]
+    engine.load_dynamic_graph(nodes, edges)
+    assert engine.verify_acyclic() is False
+    assert engine.get_cyclic_components() == [["advanced_pytorch", "python_basics"]]
+
+    changed = engine.ensure_acyclic(similarity_fn=lambda u, v: 0.75)
+    assert changed is True
+    assert engine.verify_acyclic() is True
+    # Valid foundational direction must survive; inverted edge must be pruned
+    assert engine.graph.has_edge("python_basics", "advanced_pytorch")
+    assert not engine.graph.has_edge("advanced_pytorch", "python_basics")
+    assert ("advanced_pytorch", "python_basics") in engine.last_cycle_report["removed_edges"]
+
+
+def test_self_loop_removed_by_ensure_acyclic():
+    engine = SkillGraphEngine()
+    engine.load_dynamic_graph(
+        [{"id": "docker", "name": "Docker", "description": "Containers"}],
+        [{"source": "docker", "target": "docker"}],
+    )
+    assert engine.verify_acyclic() is False
+    assert engine.ensure_acyclic(similarity_fn=lambda u, v: 0.5) is True
+    assert engine.verify_acyclic() is True
+    assert not engine.graph.has_edge("docker", "docker")

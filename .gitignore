@@ -22,11 +22,17 @@ backend/.venv/
 venv/
 env/
 backend/__pycache__/
-*/__pycache__/
+**/__pycache__/
 *.py[cod]
 *.class
 backend/.pytest_cache/
 .pytest_cache/
+
+# Playwright Test Outputs
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+playwright/.cache/
 
 # Environment Variables & Secrets
 .env
@@ -36,6 +42,12 @@ backend/.env
 frontend/.env.local
 backend/.env.local
 
+# Academic Reports, Research Paper, Evaluation & Local Planning Docs
+project_academic/
+evaluation/
+ETE_REPORT_AND_EVALUATION_PLAN.md
+architecture.mmd
+
 # OS & Temporary Files
 .DS_Store
 Thumbs.db
@@ -43,3 +55,9 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz

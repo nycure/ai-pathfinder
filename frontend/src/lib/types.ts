@@ -71,3 +71,16 @@ export interface AdaptationResponse {
   updated_profile: LearnerProfile;
   changes_made: string;
 }
+
+export interface CohortMember {
+  username: string;
+  progress: number;
+  is_me?: boolean;
+}
+
+export interface CohortResponse {
+  cohort_id?: string;
+  topic: string;
+  target_role?: string;
+  members: CohortMember[];
+}

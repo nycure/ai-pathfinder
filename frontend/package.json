@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:e2e": "node e2e/run-e2e.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

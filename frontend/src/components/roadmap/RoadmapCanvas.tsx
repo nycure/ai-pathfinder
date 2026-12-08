@@ -9,23 +9,26 @@ import {
   useEdgesState, 
   BackgroundVariant,
   Panel,
-  MarkerType
+  MarkerType,
+  type NodeTypes,
+  type EdgeTypes
 } from '@xyflow/react';
 
 import { useRoadmapStore } from '@/store/useRoadmapStore';
+import { RoadmapEdge, RoadmapNode, RoadmapResponse } from '@/lib/types';
 import { MilestoneNode } from './MilestoneNode';
 import { PrerequisiteEdge } from './PrerequisiteEdge';
 
-const nodeTypes: any = {
+const nodeTypes: NodeTypes = {
   customMilestoneNode: MilestoneNode,
 };
 
-const edgeTypes: any = {
+const edgeTypes: EdgeTypes = {
   prerequisiteEdge: PrerequisiteEdge,
 };
 
 interface RoadmapCanvasProps {
-  readOnlyRoadmap?: any;
+  readOnlyRoadmap?: RoadmapResponse;
   readOnly?: boolean;
 }
 
@@ -34,18 +37,27 @@ export function RoadmapCanvas({ readOnlyRoadmap, readOnly = false }: RoadmapCanv
   const storeSetActiveNode = useRoadmapStore((state) => state.setActiveNode);
   
   const roadmap = readOnly ? readOnlyRoadmap : storeRoadmap;
-  const setActiveNode = readOnly ? () => {} : storeSetActiveNode;
+  const setActiveNode = useCallback(
+    (nodeId: string | null) => {
+      if (!readOnly) {
+        storeSetActiveNode(nodeId);
+      }
+    },
+    [readOnly, storeSetActiveNode],
+  );
 
   // XYFlow expects nodes and edges state
   // We sync our zustand store into local state for reactflow rendering
-  const [nodes, setNodes, onNodesChange] = useNodesState(roadmap?.nodes || []);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(roadmap?.edges || []);
+  const [nodes, setNodes, onNodesChange] = useNodesState<RoadmapNode>(roadmap?.nodes || []);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<RoadmapEdge>(roadmap?.edges || []);
 
   // Update flow state when global roadmap changes
   React.useEffect(() => {
     if (roadmap && roadmap.nodes) {
       // 1. Layout Normalizer: Expand older 300px/150px coordinates to 420px/180px
-      const xPositions = Array.from(new Set(roadmap.nodes.map((n: any) => n.position?.x ?? 0))).sort((a: any, b: any) => a - b) as number[];
+      const xPositions = Array.from(
+        new Set<number>(roadmap.nodes.map((n) => n.position?.x ?? 0)),
+      ).sort((a, b) => a - b);
       let minPositiveDeltaX = Infinity;
       for (let i = 1; i < xPositions.length; i++) {
         const delta = xPositions[i] - xPositions[i - 1];
@@ -58,7 +70,7 @@ export function RoadmapCanvas({ readOnlyRoadmap, readOnly = false }: RoadmapCanv
       const scaleX = shouldScale ? 420 / minPositiveDeltaX : 1.0;
       const scaleY = shouldScale ? 1.2 : 1.0;
 
-      const normalizedNodes = roadmap.nodes.map((n: any) => ({
+      const normalizedNodes: RoadmapNode[] = roadmap.nodes.map((n) => ({
         ...n,
         position: {
           x: Math.round((n.position?.x ?? 0) * scaleX),
@@ -68,12 +80,12 @@ export function RoadmapCanvas({ readOnlyRoadmap, readOnly = false }: RoadmapCanv
       setNodes(normalizedNodes);
 
       // 2. Intelligent, State-Aware Edge Mapping
-      const nodeMap = new Map(roadmap.nodes.map((n: any) => [n.id, n]));
+      const nodeMap = new Map<string, RoadmapNode>(roadmap.nodes.map((n) => [n.id, n]));
 
       setEdges(
-        (roadmap.edges || []).map((e: any) => {
-          const sourceNode: any = nodeMap.get(e.source);
-          const targetNode: any = nodeMap.get(e.target);
+        (roadmap.edges || []).map((e): RoadmapEdge => {
+          const sourceNode = nodeMap.get(e.source);
+          const targetNode = nodeMap.get(e.target);
 
           const sourceStatus = sourceNode?.data?.status;
           const targetStatus = targetNode?.data?.status;
@@ -113,7 +125,7 @@ export function RoadmapCanvas({ readOnlyRoadmap, readOnly = false }: RoadmapCanv
     }
   }, [roadmap, setNodes, setEdges]);
 
-  const onNodeClick = useCallback((event: any, node: any) => {
+  const onNodeClick = useCallback((_event: React.MouseEvent, node: RoadmapNode) => {
     setActiveNode(node.id);
   }, [setActiveNode]);
 

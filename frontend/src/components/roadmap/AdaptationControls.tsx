@@ -15,7 +15,7 @@ interface AdaptationControlsProps {
 }
 
 export function AdaptationControls({ nodeId, data }: AdaptationControlsProps) {
-  const { completeNode, submitFeedback, isLoading } = useRoadmapStore();
+  const { submitFeedback, isLoading } = useRoadmapStore();
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
   

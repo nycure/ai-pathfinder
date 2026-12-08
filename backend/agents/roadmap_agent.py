@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
+import time
 import uuid
 import networkx as nx
 from typing import List, Dict
@@ -18,7 +20,8 @@ from models.schemas import (
     ResourceType,
     NodeStatus,
     SkillLevel,
-    DynamicTaxonomyResponse
+    DynamicTaxonomyResponse,
+    CycleRepairResponse,
 )
 from database.client import supabase
 
@@ -39,6 +42,7 @@ class RoadmapAgent:
         self.rag = rag_service or RAGService()
         self.cache = CacheService()
         self.aggregator = ResourceAggregator()
+        self.last_generation_metrics: Dict[str, float | int | bool] = {}
         
         self.system_instruction = (
             "You are an expert technical curriculum designer. Your task is to generate a personalized, "
@@ -99,18 +103,139 @@ class RoadmapAgent:
         else:
             return SkillLevel.ADVANCED
 
-    def generate_roadmap(self, profile: LearnerProfile, user_id: str = None) -> RoadmapResponse:
+    def _resolve_cycles_with_reflection(
+        self,
+        profile: LearnerProfile,
+        max_rounds: int = 2,
+    ) -> int:
+        """
+        Tier-1 Agentic Self-Healing Reflection: isolates cyclic Strongly Connected
+        Components (SCCs) and asks the LLM to prune or invert offending edges.
+        Returns the number of reflection rounds executed.
+        """
+        rounds = 0
+        initial_sccs = self.graph.get_cyclic_components()
+        if initial_sccs:
+            self.graph.last_cycle_report["sccs_detected"] = len(initial_sccs)
+        for _ in range(max_rounds):
+            if self.graph.verify_acyclic():
+                break
+            cyclic_edges = self.graph.get_cyclic_edges()
+            if not cyclic_edges:
+                break
+
+            rounds += 1
+            sccs = self.graph.get_cyclic_components()
+            involved_nodes = sorted({n for comp in sccs for n in comp})
+            node_descriptions = "\n".join(
+                f"- {nid}: {self.graph.graph.nodes[nid].get('name', nid)} "
+                f"({self.graph.graph.nodes[nid].get('description', '')})"
+                for nid in involved_nodes
+            )
+            edge_descriptions = "\n".join(
+                f"- {src} -> {dst}" for src, dst in cyclic_edges
+            )
+
+            reflection_prompt = (
+                f"Target Role: {profile.target_role}\n"
+                f"The generated prerequisite graph contains circular dependencies inside "
+                f"these Strongly Connected Components: {sccs}.\n\n"
+                f"Involved Skill Nodes:\n{node_descriptions}\n\n"
+                f"Cyclic Prerequisite Edges (source -> target means source precedes target):\n"
+                f"{edge_descriptions}\n\n"
+                f"Eliminate every cycle by listing illogical/inverted edges in `remove_edges` "
+                f"and, if needed, placing corrected prerequisite directions in `add_edges`."
+            )
+            repair_system = (
+                "You are a formal curriculum graph validator. Fix circular dependencies in a "
+                "prerequisite DAG so foundational topics strictly precede advanced topics."
+            )
+
+            try:
+                repair_json = self.llm_client.generate_structured_output(
+                    prompt=reflection_prompt,
+                    response_schema=CycleRepairResponse,
+                    system_instruction=repair_system,
+                )
+                repair = CycleRepairResponse.model_validate_json(repair_json)
+            except Exception as exc:
+                print(f"[RoadmapAgent] Tier-1 cycle reflection failed: {exc}")
+                break
+
+            changed = False
+            for edge in repair.remove_edges:
+                if self.graph.graph.has_edge(edge.source, edge.target):
+                    self.graph.graph.remove_edge(edge.source, edge.target)
+                    self.graph.last_cycle_report["removed_edges"].append(
+                        (edge.source, edge.target)
+                    )
+                    changed = True
+
+            for edge in repair.add_edges:
+                if (
+                    edge.source != edge.target
+                    and edge.source in self.graph.graph
+                    and edge.target in self.graph.graph
+                ):
+                    self.graph.graph.add_edge(edge.source, edge.target)
+                    changed = True
+
+            if not changed:
+                break
+
+        self.graph.last_cycle_report["had_cycles"] = (
+            self.graph.last_cycle_report.get("had_cycles", False) or rounds > 0
+        )
+        self.graph.last_cycle_report["tier1_rounds"] = rounds
+        return rounds
+
+    def _fetch_resources_batch(
+        self,
+        ordered_skills: List[str],
+        skill_to_phase: Dict[str, int],
+        concurrent: bool = True,
+    ) -> Dict[str, List[LearningResource]]:
+        """
+        Stage-2 Resource Aggregation: fetches multi-modal learning resources
+        across all milestones concurrently via a bounded ThreadPoolExecutor.
+        """
+        def _fetch_one(skill_id: str) -> tuple[str, List[LearningResource]]:
+            skill_name = self.graph.graph.nodes[skill_id]["name"]
+            phase_num = skill_to_phase.get(skill_id, 1)
+            return skill_id, self.aggregator.fetch_resources(skill_name, phase_level=phase_num)
+
+        if not concurrent or len(ordered_skills) <= 1:
+            return dict(_fetch_one(sid) for sid in ordered_skills)
+
+        max_workers = min(8, len(ordered_skills))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            return dict(pool.map(_fetch_one, ordered_skills))
+
+    def generate_roadmap(
+        self,
+        profile: LearnerProfile,
+        user_id: str = None,
+        concurrent_resources: bool = True,
+        enable_cycle_reflection: bool = True,
+    ) -> RoadmapResponse:
+        t_start = time.perf_counter()
         profile = self._normalize_profile_skills(profile)
 
         # 1. LLM dynamically generates the entire taxonomy for this specific user
+        t_tax0 = time.perf_counter()
         dynamic_taxonomy = self._generate_dynamic_graph(profile)
+        t_tax = time.perf_counter() - t_tax0
         
         if not dynamic_taxonomy.nodes:
             raise ValueError("LLM failed to generate a learning path.")
 
-        # 2. Load it into the graph engine and enforce Acyclicity
+        # 2. Load into graph engine & run Two-Tier Cycle Resolution Protocol
         self.graph.load_dynamic_graph(dynamic_taxonomy.nodes, dynamic_taxonomy.edges)
-        self.graph.ensure_acyclic()
+        if not self.graph.verify_acyclic():
+            if enable_cycle_reflection:
+                self._resolve_cycles_with_reflection(profile, max_rounds=2)
+            # Tier-2 deterministic Semantic + Eades-Lin-Smyth FAS pruning fallback
+            self.graph.ensure_acyclic()
         
         # 3. Topologically sort for learning order
         required_skills = list(self.graph.graph.nodes.keys())
@@ -143,7 +268,16 @@ class RoadmapAgent:
             f"I have mapped out {len(ordered_skills)} critical milestones across {total_phases} learning phase(s) to get you there."
         )
 
-        # 7. Build Nodes and Edges
+        # 7. Stage-2 Resource Aggregation (concurrent fan-out across milestones)
+        t_res0 = time.perf_counter()
+        resources_by_skill = self._fetch_resources_batch(
+            ordered_skills,
+            skill_to_phase,
+            concurrent=concurrent_resources,
+        )
+        t_res = time.perf_counter() - t_res0
+
+        # 8. Build Nodes and Edges
         nodes = []
         edges = []
         
@@ -155,8 +289,7 @@ class RoadmapAgent:
             phase_title = PHASE_TITLES[min(phase_num - 1, len(PHASE_TITLES) - 1)]
             difficulty = self._infer_difficulty(phase_num, total_phases)
 
-            # Phase 7: Use ResourceAggregator instead of static RAG to fetch dynamic API resources
-            resources = self.aggregator.fetch_resources(skill_node["name"], phase_level=phase_num)
+            resources = resources_by_skill.get(skill_id, [])
             
             # Fallback resource if empty
             if not resources:
@@ -271,5 +404,17 @@ class RoadmapAgent:
                 
             except Exception as e:
                 print(f"[Supabase Error] Failed to persist roadmap: {e}")
+
+        self.last_generation_metrics = {
+            "taxonomy_time_s": round(t_tax, 4),
+            "resource_fetch_time_s": round(t_res, 4),
+            "total_time_s": round(time.perf_counter() - t_start, 4),
+            "concurrent_resources": concurrent_resources,
+            "node_count": len(nodes),
+            "edge_count": len(edges),
+            "had_cycles": bool(self.graph.last_cycle_report.get("had_cycles", False)),
+            "tier1_rounds": int(self.graph.last_cycle_report.get("tier1_rounds", 0)),
+            "tier2_pruned_count": int(self.graph.last_cycle_report.get("tier2_pruned_count", 0)),
+        }
 
         return roadmap_res

@@ -1,4 +1,5 @@
 import httpx
+import threading
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
@@ -31,10 +32,20 @@ class ResourceAggregator:
     
     def __init__(self):
         self.cache = CacheService()
-        self.client = httpx.Client(
-            timeout=4.0, 
-            headers={"User-Agent": "AIPathfinder-CurriculumEngine/2.0"}
-        )
+        self._headers = {"User-Agent": "AIPathfinder-CurriculumEngine/2.0"}
+        self._main_thread_id = threading.get_ident()
+        self._thread_local = threading.local()
+        self.client = httpx.Client(timeout=6.0, headers=self._headers, follow_redirects=True)
+
+    def _get_client(self) -> httpx.Client:
+        """Returns a thread-safe HTTP client for concurrent worker threads."""
+        if threading.get_ident() == self._main_thread_id:
+            return self.client
+        client = getattr(self._thread_local, "client", None)
+        if client is None:
+            client = httpx.Client(timeout=6.0, headers=self._headers, follow_redirects=True)
+            self._thread_local.client = client
+        return client
 
     def fetch_resources(self, skill_name: str, phase_level: int = 1) -> List[LearningResource]:
         """
@@ -121,7 +132,7 @@ class ResourceAggregator:
             # Query GitHub Search API
             clean_query = skill_name.replace(" ", "+")
             url = f"https://api.github.com/search/repositories?q={clean_query}+sort:stars&order=desc&per_page=1"
-            resp = self.client.get(url)
+            resp = self._get_client().get(url)
             
             if resp.status_code == 200:
                 data = resp.json()
@@ -165,8 +176,8 @@ class ResourceAggregator:
         """Queries the live ArXiv Export API to parse real research papers and publications."""
         try:
             clean_query = urllib.parse.quote(skill_name)
-            url = f"http://export.arxiv.org/api/query?search_query=all:{clean_query}&start=0&max_results=1"
-            resp = self.client.get(url)
+            url = f"https://export.arxiv.org/api/query?search_query=all:{clean_query}&start=0&max_results=1"
+            resp = self._get_client().get(url)
 
             if resp.status_code == 200:
                 root = ET.fromstring(resp.content)
@@ -181,8 +192,10 @@ class ResourceAggregator:
                     author_elem = entry.find('atom:author/atom:name', ns)
                     author = author_elem.text if author_elem is not None else "ArXiv Researchers"
                     
-                    # PDF Link
-                    link_elem = entry.find("atom:link[@title='pdf']", ns) or entry.find("atom:link[@type='text/html']", ns)
+                    # PDF / HTML Link (explicit `is None` check because empty XML Elements are falsy)
+                    link_elem = entry.find("atom:link[@title='pdf']", ns)
+                    if link_elem is None:
+                        link_elem = entry.find("atom:link[@type='text/html']", ns)
                     paper_url = link_elem.attrib.get('href') if link_elem is not None else f"https://arxiv.org/search/?query={clean_query}"
                     
                     return LearningResource(

@@ -3,6 +3,7 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { useRoadmapStore } from '@/store/useRoadmapStore';
 import { api } from '@/lib/api';
+import { CohortResponse } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -11,7 +12,7 @@ import { Target, Trophy, Clock, Brain, CalendarPlus, RefreshCw, Loader2, Users }
 
 export function LearnerDashboard() {
   const { roadmap, profile, syncCalendar, recalibrateRoadmap, isLoading } = useRoadmapStore();
-  const [cohortData, setCohortData] = useState<any>(null);
+  const [cohortData, setCohortData] = useState<CohortResponse | null>(null);
 
   useEffect(() => {
     async function fetchCohort() {
@@ -69,7 +70,7 @@ export function LearnerDashboard() {
       progressPercent,
       radarData
     };
-  }, [roadmap, profile]);
+  }, [roadmap]);
 
   if (!roadmap || !analytics) {
     return null;
@@ -197,7 +198,7 @@ export function LearnerDashboard() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-3">
-              {cohortData.members.sort((a: any, b: any) => b.progress - a.progress).map((member: any, i: number) => (
+              {[...cohortData.members].sort((a, b) => b.progress - a.progress).map((member, i) => (
                 <div key={i} className="flex items-center justify-between p-2 rounded-lg hover:bg-muted/30 transition-colors">
                   <div className="flex items-center gap-3">
                     <div className="w-7 h-7 rounded-full bg-foreground text-background flex items-center justify-center font-bold text-xs">

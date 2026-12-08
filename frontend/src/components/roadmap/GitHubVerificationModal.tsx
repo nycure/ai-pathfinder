@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRoadmapStore } from '@/store/useRoadmapStore';
 import { createClient } from '@/lib/supabase/client';
+import { getErrorMessage } from '@/lib/api';
 import {
   Dialog,
   DialogContent,
@@ -67,8 +68,8 @@ export function GitHubVerificationModal({ isOpen, onClose, nodeId }: GitHubVerif
         // Automatically complete the node if approved!
         await completeNode(nodeId);
       }
-    } catch (err: any) {
-      setError(err.message || 'An error occurred during verification');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'An error occurred during verification'));
     } finally {
       setIsLoading(false);
     }

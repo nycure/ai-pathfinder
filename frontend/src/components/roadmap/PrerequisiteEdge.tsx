@@ -1,6 +1,14 @@
 import React from 'react';
 import { BaseEdge, getSmoothStepPath, type EdgeProps } from '@xyflow/react';
 
+interface PrerequisiteEdgeData {
+  strokeColor?: string;
+  isActiveFlow?: boolean;
+  isMastered?: boolean;
+  targetStatus?: string;
+  sourceStatus?: string;
+}
+
 export function PrerequisiteEdge({
   id,
   sourceX,
@@ -24,7 +32,7 @@ export function PrerequisiteEdge({
     offset: 28,
   });
 
-  const edgeData = (data as any) || {};
+  const edgeData = (data as PrerequisiteEdgeData | undefined) || {};
   const isActiveFlow = edgeData.isActiveFlow ?? false;
   const isMastered = edgeData.isMastered ?? false;
 

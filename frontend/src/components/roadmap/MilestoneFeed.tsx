@@ -8,12 +8,9 @@ import {
   Globe, 
   CheckCircle2, 
   Lock, 
-  PlayCircle, 
   RotateCw, 
-  BookOpen, 
   Clock 
 } from 'lucide-react';
-import { RoadmapNode } from '@/lib/types';
 
 interface MilestoneFeedProps {
   onSelectMilestone: (nodeId: string) => void;

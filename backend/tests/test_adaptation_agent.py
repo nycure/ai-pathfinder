@@ -62,9 +62,8 @@ def test_adaptation_agent_node_completion():
     # Profile should now have python_basics
     assert "python_basics" in response.updated_profile.skills
     
-    # The new roadmap should exclude python_basics since it's known
-    new_node_ids = [n.id for n in response.updated_roadmap.nodes]
-    assert "python_basics" not in new_node_ids
+    # In-place completion marks the node completed without regenerating the roadmap
+    assert response.updated_roadmap.nodes[0].data.status == NodeStatus.COMPLETED
 
 @pytest.mark.skipif(not os.environ.get("GEMINI_API_KEY"), reason="GEMINI_API_KEY not set")
 def test_adaptation_agent_feedback():

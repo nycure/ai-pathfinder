@@ -3,9 +3,17 @@ import {
   RoadmapResponse, 
   GenerateRoadmapResponse, 
   ExplainabilityResponse, 
-  AdaptationResponse 
+  AdaptationResponse,
+  CohortResponse
 } from "./types";
 import { createClient } from "./supabase/client";
+
+export function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 
@@ -134,7 +142,7 @@ export const api = {
     document.body.removeChild(a);
   },
 
-  async getMyCohort(): Promise<any> {
+  async getMyCohort(): Promise<CohortResponse> {
     const headers = await getAuthHeaders();
     const res = await fetch(`${BASE_URL}/cohort/me`, {
       method: "GET",

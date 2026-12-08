@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { LearnerProfile, RoadmapResponse } from '@/lib/types';
-import { api } from '@/lib/api';
+import { api, getErrorMessage } from '@/lib/api';
 
 interface RoadmapState {
   profile: LearnerProfile | null;
@@ -32,11 +32,12 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
     try {
       const data = await api.getActiveRoadmap();
       set({ profile: data.profile, roadmap: data.roadmap, isLoading: false });
-    } catch (err: any) {
-      if (err.message === "No active roadmap found" || err.message === "No active session") {
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "Failed to load roadmap");
+      if (msg === "No active roadmap found" || msg === "No active session") {
         set({ isLoading: false, error: null }); // Normal empty state on startup
       } else {
-        set({ error: err.message || "Failed to load roadmap", isLoading: false });
+        set({ error: msg, isLoading: false });
       }
     }
   },
@@ -46,9 +47,9 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
     try {
       const data = await api.generateRoadmap(userInput);
       set({ profile: data.profile, roadmap: data.roadmap, isLoading: false });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Submit Goal Error:", err);
-      set({ error: err.message || "Failed to generate roadmap", isLoading: false });
+      set({ error: getErrorMessage(err, "Failed to generate roadmap"), isLoading: false });
     }
   },
 
@@ -61,8 +62,8 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
       const data = await api.adaptRoadmap(roadmap.roadmap_id, nodeId, null, profile, roadmap);
       // FIX: Update both roadmap AND profile so completed skills are excluded from next adaptation
       set({ roadmap: data.updated_roadmap, profile: data.updated_profile, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to complete node", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to complete node"), isLoading: false });
     }
   },
 
@@ -75,8 +76,8 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
       const data = await api.adaptRoadmap(roadmap.roadmap_id, null, feedback, profile, roadmap);
       // FIX: Update profile too so new target_role is reflected in subsequent calls
       set({ roadmap: data.updated_roadmap, profile: data.updated_profile, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to adapt roadmap", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to adapt roadmap"), isLoading: false });
     }
   },
 
@@ -88,8 +89,8 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
     try {
       const data = await api.recalibrateRoadmap(roadmap);
       set({ roadmap: data, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to recalibrate roadmap", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to recalibrate roadmap"), isLoading: false });
     }
   },
 
@@ -101,8 +102,8 @@ export const useRoadmapStore = create<RoadmapState>((set, get) => ({
     try {
       await api.downloadCalendarSync(profile, roadmap);
       set({ isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message || "Failed to sync calendar", isLoading: false });
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, "Failed to sync calendar"), isLoading: false });
     }
   },
 

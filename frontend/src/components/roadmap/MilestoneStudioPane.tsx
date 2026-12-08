@@ -6,23 +6,18 @@ import {
   FileEdit, 
   ExternalLink, 
   Sparkles, 
-  Clock, 
   CheckCircle2, 
   BrainCircuit, 
-  RotateCcw, 
   Send, 
   GraduationCap, 
-  GitBranch, 
-  MessageSquare,
-  Lock,
-  Star
+  GitBranch
 } from 'lucide-react';
 import { MilestoneChatTutor } from './MilestoneChatTutor';
 import { MasteryQuizModal } from './MasteryQuizModal';
 import { GitHubVerificationModal } from './GitHubVerificationModal';
 
 export function MilestoneStudioPane() {
-  const { activeNodeId, setActiveNode, roadmap, profile, submitFeedback, isLoading } = useRoadmapStore();
+  const { activeNodeId, setActiveNode, roadmap, submitFeedback, isLoading } = useRoadmapStore();
   const [activeTab, setActiveTab] = useState<'overview' | 'tutor' | 'feedback'>('overview');
   const [feedbackText, setFeedbackText] = useState('');
   const [isQuizOpen, setIsQuizOpen] = useState(false);

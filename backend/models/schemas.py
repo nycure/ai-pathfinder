@@ -109,6 +109,20 @@ class DynamicTaxonomyResponse(BaseModel):
     nodes: List[DynamicNode] = Field(..., description="List of generated skill nodes required for the goal.")
     edges: List[DynamicEdge] = Field(..., description="List of prerequisite relationships between the nodes.")
 
+class CycleRepairResponse(BaseModel):
+    remove_edges: List[DynamicEdge] = Field(
+        default_factory=list,
+        description="Cyclic or inverted prerequisite edges to remove from the graph."
+    )
+    add_edges: List[DynamicEdge] = Field(
+        default_factory=list,
+        description="Optional corrected prerequisite edges to preserve pedagogical direction."
+    )
+    rationale: str = Field(
+        default="",
+        description="Brief explanation of how the cycle was resolved."
+    )
+
 # --- Phase 4 Validation Schemas ---
 
 class QuizQuestion(BaseModel):

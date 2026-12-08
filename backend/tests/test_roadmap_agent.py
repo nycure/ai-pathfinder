@@ -71,3 +71,75 @@ def test_roadmap_agent_mocked_generation():
     assert response.nodes[1].data.status == "locked"
     mock_llm.generate_structured_output.assert_called_once()
 
+
+def test_roadmap_agent_tier1_reflection_repairs_cycle():
+    from unittest.mock import MagicMock
+    from models.schemas import (
+        DynamicTaxonomyResponse,
+        DynamicNode,
+        DynamicEdge,
+        CycleRepairResponse,
+    )
+
+    mock_llm = MagicMock()
+    cyclic_taxonomy = DynamicTaxonomyResponse(
+        nodes=[
+            DynamicNode(id="python_basics", name="Python Basics", description="Core syntax"),
+            DynamicNode(id="ml_models", name="Machine Learning Models", description="Supervised learning"),
+        ],
+        edges=[
+            DynamicEdge(source="python_basics", target="ml_models"),
+            DynamicEdge(source="ml_models", target="python_basics"),
+        ],
+    )
+    tier1_repair = CycleRepairResponse(
+        remove_edges=[DynamicEdge(source="ml_models", target="python_basics")],
+        add_edges=[],
+        rationale="Python precedes Machine Learning.",
+    )
+    mock_llm.generate_structured_output.side_effect = [
+        cyclic_taxonomy.model_dump_json(),
+        tier1_repair.model_dump_json(),
+    ]
+
+    agent = RoadmapAgent(llm_client=mock_llm)
+    agent.aggregator.fetch_resources = MagicMock(return_value=[])
+    profile = LearnerProfile(target_role="ML Engineer", skills={}, weekly_hours=10, learning_pace="medium")
+
+    res = agent.generate_roadmap(profile)
+    assert len(res.nodes) == 2
+    assert [(e.source, e.target) for e in res.edges] == [("python_basics", "ml_models")]
+    assert agent.last_generation_metrics["had_cycles"] is True
+    assert agent.last_generation_metrics["tier1_rounds"] == 1
+    assert agent.last_generation_metrics["tier2_pruned_count"] == 0
+
+
+def test_roadmap_agent_concurrent_resource_fetch_preserves_order():
+    import time
+    from unittest.mock import MagicMock
+    from models.schemas import DynamicTaxonomyResponse, DynamicNode, DynamicEdge
+
+    mock_llm = MagicMock()
+    taxonomy = DynamicTaxonomyResponse(
+        nodes=[
+            DynamicNode(id=f"skill_{i}", name=f"Skill {i}", description=f"Desc {i}")
+            for i in range(6)
+        ],
+        edges=[DynamicEdge(source=f"skill_{i}", target=f"skill_{i+1}") for i in range(5)],
+    )
+    mock_llm.generate_structured_output.return_value = taxonomy.model_dump_json()
+
+    agent = RoadmapAgent(llm_client=mock_llm)
+
+    def slow_fetch(skill_name, phase_level=1):
+        time.sleep(0.08)
+        return []
+
+    agent.aggregator.fetch_resources = slow_fetch
+    profile = LearnerProfile(target_role="Backend Engineer", skills={}, weekly_hours=10, learning_pace="medium")
+
+    res = agent.generate_roadmap(profile, concurrent_resources=True)
+    assert [n.id for n in res.nodes] == [f"skill_{i}" for i in range(6)]
+    # 6 x 0.08s = 0.48s sequentially; parallel Pool(6) finishes well under 0.35s
+    assert agent.last_generation_metrics["resource_fetch_time_s"] < 0.35
+

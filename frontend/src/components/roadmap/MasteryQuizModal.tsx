@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRoadmapStore } from '@/store/useRoadmapStore';
 import { createClient } from '@/lib/supabase/client';
+import { getErrorMessage } from '@/lib/api';
 import {
   Dialog,
   DialogContent,
@@ -232,39 +233,7 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
   const [score, setScore] = useState(0);
   const inFlightControllerRef = useRef<AbortController | null>(null);
 
-  // Restore from cache or fetch when modal opens; abort in-flight request on close
-  useEffect(() => {
-    if (!isOpen || !nodeId) {
-      if (inFlightControllerRef.current) {
-        inFlightControllerRef.current.abort();
-        inFlightControllerRef.current = null;
-      }
-      return;
-    }
-
-    const cached = quizSessionCache[nodeId];
-    if (cached && cached.questions.length > 0) {
-      // Instant restore from cache without AI latency!
-      setQuestions(cached.questions);
-      setCurrentQuestionIdx(cached.currentQuestionIdx);
-      setSelectedAnswers(cached.selectedAnswers);
-      setIsSubmitted(cached.isSubmitted);
-      setScore(cached.score);
-      setIsLoading(false);
-      setError('');
-    } else {
-      generateQuiz(false);
-    }
-
-    return () => {
-      if (inFlightControllerRef.current) {
-        inFlightControllerRef.current.abort();
-        inFlightControllerRef.current = null;
-      }
-    };
-  }, [isOpen, nodeId]);
-
-  const generateQuiz = async (forceRefresh: boolean = false) => {
+  const generateQuiz = useCallback(async (forceRefresh: boolean = false) => {
     if (!profile || !roadmap || !nodeId) return;
 
     // Cancel any overlapping quiz request before starting a new one
@@ -318,14 +287,14 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
         isSubmitted: false,
         score: 0,
       };
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') {
         if (timedOut) {
           setError('Quiz generation timed out. Please try again.');
         }
         return;
       }
-      setError(err.message || 'Failed to generate quiz');
+      setError(getErrorMessage(err, 'Failed to generate quiz'));
     } finally {
       clearTimeout(timeoutId);
       if (inFlightControllerRef.current === controller) {
@@ -333,7 +302,44 @@ export function MasteryQuizModal({ isOpen, onClose, nodeId }: MasteryQuizModalPr
         setIsLoading(false);
       }
     }
-  };
+  }, [nodeId, profile, roadmap]);
+
+  // Restore from cache or fetch when modal opens; abort in-flight request on close
+  useEffect(() => {
+    if (!isOpen || !nodeId) {
+      if (inFlightControllerRef.current) {
+        inFlightControllerRef.current.abort();
+        inFlightControllerRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const cached = quizSessionCache[nodeId];
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (cached && cached.questions.length > 0) {
+        // Instant restore from cache without AI latency!
+        setQuestions(cached.questions);
+        setCurrentQuestionIdx(cached.currentQuestionIdx);
+        setSelectedAnswers(cached.selectedAnswers);
+        setIsSubmitted(cached.isSubmitted);
+        setScore(cached.score);
+        setIsLoading(false);
+        setError('');
+      } else {
+        void generateQuiz(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (inFlightControllerRef.current) {
+        inFlightControllerRef.current.abort();
+        inFlightControllerRef.current = null;
+      }
+    };
+  }, [isOpen, nodeId, generateQuiz]);
 
   const handleSelect = (val: string) => {
     if (isSubmitted) return;

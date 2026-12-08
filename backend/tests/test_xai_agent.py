@@ -91,6 +91,7 @@ def test_xai_agent_mocked_explain_node():
     ).model_dump_json()
     
     agent = XAIAgent(llm_client=mock_llm)
+    agent.cache.invalidate("xai_explanation", node_id="python_basics", target_role="Fullstack AI App Developer")
     
     profile = LearnerProfile(
         target_role="Fullstack AI App Developer",
